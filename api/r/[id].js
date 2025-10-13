@@ -1,52 +1,29 @@
-// Vercel Serverless Function — HTML viewer
-import { createClient } from '@supabase/supabase-js';
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const REPORT_BUCKET = process.env.REPORT_BUCKET || 'reports';
-
-// Helper: fetch via signed URL and return HTML
-async function getHtmlFromStorage(path) {
-  const supa = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-
-  // 1) créer une URL signée courte
-  const { data, error } = await supa.storage.from(REPORT_BUCKET).createSignedUrl(path, 60);
-  if (error || !data?.signedUrl) return { ok: false, status: 404 };
-
-  // 2) télécharger le contenu HTML et le renvoyer avec le bon content-type
-  const r = await fetch(data.signedUrl);
-  if (!r.ok) return { ok: false, status: 404 };
-  const html = await r.text();
-  return {
-    ok: true,
-    resp: new Response(html, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'public, max-age=60'
-      }
-    })
-  };
-}
-
+// GET /r/:id  -> sert le HTML public depuis Supabase Storage
 export default async function handler(req, res) {
   try {
-    const { id } = req.query || {};
-    if (!id) return res.status(400).send('Missing id');
+    const { id } = req.query;
+    if (!id || Array.isArray(id)) return res.status(400).json({ error: "missing_id" });
 
-    // Nos rapports sont stockés comme "{uuid}.html"
-    const path = `${id}.html`;
+    const SUPABASE_URL = process.env.SUPABASE_URL || "";
+    const REPORT_BUCKET = process.env.REPORT_BUCKET || "reports";
+    if (!SUPABASE_URL) return res.status(500).json({ error: "missing_SUPABASE_URL" });
 
-    const out = await getHtmlFromStorage(path);
-    if (!out.ok) return res.status(out.status).send('Not found');
+    const fileUrl = `${SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/${REPORT_BUCKET}/${encodeURIComponent(id)}.html`;
 
-    // Vercel (Node API) attend un stream/texte
-    const html = await out.resp.text();
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=60');
-    return res.status(200).send(html);
+    const r = await fetch(fileUrl, { cache: "no-store" });
+    if (!r.ok) {
+      res.status(404).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:24px">
+        <h1>404 — Report not found</h1><p>File: ${fileUrl}</p>
+      </body>`);
+      return;
+    }
+
+    const html = await r.text();
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.status(200).send(html);
   } catch (e) {
-    console.error(e);
-    return res.status(500).send('Viewer error');
+    res.status(500).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:24px">
+      <h1>500 — Viewer error</h1><pre>${String(e?.message || e)}</pre>
+    </body>`);
   }
-}
+}§
