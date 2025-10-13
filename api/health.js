@@ -1,9 +1,9 @@
-export default function handler(req, res) {
-  res.status(200).json({
-    ok: true,
-    viewerBase: process.env.PUBLIC_BASE_URL || "https://urskills.vercel.app",
-    supabase: !!process.env.SUPABASE_URL,
-    bucket: process.env.REPORT_BUCKET || "reports",
-    time: new Date().toISOString()
-  });
+export default async function handler(req, res) {
+  try {
+    const url = process.env.SUPABASE_URL || "";
+    const bucket = process.env.REPORT_BUCKET || "";
+    res.status(200).json({ ok: true, env: { SUPABASE_URL: !!url, REPORT_BUCKET: bucket } });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: String(e?.message || e) });
+  }
 }
