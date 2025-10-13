@@ -1,29 +1,35 @@
-// GET /r/:id  -> sert le HTML public depuis Supabase Storage
-export default async function handler(req, res) {
+export const config = { runtime: "edge" };
+
+export default async function handler(req) {
   try {
-    const { id } = req.query;
-    if (!id || Array.isArray(id)) return res.status(400).json({ error: "missing_id" });
+    const { pathname } = new URL(req.url);
+    const id = pathname.split("/").pop();
+    if (!id) return new Response("Missing id", { status: 400 });
 
     const SUPABASE_URL = process.env.SUPABASE_URL || "";
     const REPORT_BUCKET = process.env.REPORT_BUCKET || "reports";
-    if (!SUPABASE_URL) return res.status(500).json({ error: "missing_SUPABASE_URL" });
+    if (!SUPABASE_URL) return new Response("Missing SUPABASE_URL", { status: 500 });
 
-    const fileUrl = `${SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/${REPORT_BUCKET}/${encodeURIComponent(id)}.html`;
+    const storageUrl = `${SUPABASE_URL.replace(/\/+$/,"")}/storage/v1/object/public/${REPORT_BUCKET}/${encodeURIComponent(id)}.html`;
 
-    const r = await fetch(fileUrl, { cache: "no-store" });
+    const r = await fetch(storageUrl, { redirect: "follow" });
     if (!r.ok) {
-      res.status(404).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:24px">
-        <h1>404 — Report not found</h1><p>File: ${fileUrl}</p>
-      </body>`);
-      return;
+      return new Response(
+        `Not found in storage: ${storageUrl} (status ${r.status})`,
+        { status: 404, headers: { "Content-Type": "text/plain" } }
+      );
     }
 
+    // Proxy le HTML tel quel
     const html = await r.text();
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.status(200).send(html);
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=60"
+      }
+    });
   } catch (e) {
-    res.status(500).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:24px">
-      <h1>500 — Viewer error</h1><pre>${String(e?.message || e)}</pre>
-    </body>`);
+    return new Response(`Viewer error: ${String(e?.message || e)}`, { status: 500 });
   }
-}§
+}
